@@ -61,7 +61,7 @@ type PeerConfig struct {
 
 	// an endpoint IP or hostname
 	// Optional.
-	Endpoint *netip.Prefix
+	Endpoint *netip.AddrPort
 
 	// a seconds interval, between 1 and
 	// 65535 inclusive, of how often to send an authenticated
@@ -100,11 +100,20 @@ func Parse(config string) (WireGuardConfig, error) {
 	}
 	lines = slices.DeleteFunc(lines, isCommentLine)
 	current := new(0)
+	var cfg WireGuardConfig
 	interfaceCfg, err := parseInterface(lines, current)
 	if err != nil {
 		return WireGuardConfig{}, err
 	}
-	return WireGuardConfig{interfaceCfg, []PeerConfig{}}, nil
+	cfg.Interface = interfaceCfg
+	for *current < len(lines) {
+		peer, err := parsePeer(lines, current)
+		if err != nil {
+			return WireGuardConfig{}, err
+		}
+		cfg.Peers = append(cfg.Peers, peer)
+	}
+	return cfg, nil
 }
 
 var (
@@ -139,7 +148,7 @@ func parseInterface(lines []string, current *int) (cfg InterfaceConfig, err erro
 	if len(lines) == 0 {
 		return InterfaceConfig{}, errors.New("config is empty")
 	}
-	heading, err := parseSectionHeading(lines[0])
+	heading, err := parseSectionHeading(lines[*current])
 	if err != nil {
 		return InterfaceConfig{}, err
 	}
@@ -198,6 +207,69 @@ func parseInterface(lines []string, current *int) (cfg InterfaceConfig, err erro
 				}
 				cfg.Address = append(cfg.Address, ip)
 			}
+		}
+		*current = *current + 1
+	}
+	return cfg, nil
+}
+
+func parsePeer(lines []string, current *int) (cfg PeerConfig, err error) {
+	heading, err := parseSectionHeading(lines[*current])
+	if err != nil {
+		return PeerConfig{}, err
+	}
+	if heading != "Peer" {
+		return PeerConfig{}, fmt.Errorf("expected 'Peer' heading, found '%s'", heading)
+	}
+	*current = *current + 1
+	for *current < len(lines) {
+		if _, err := parseSectionHeading(lines[*current]); err == nil {
+			return cfg, nil
+		}
+		key, value, err := parseLine(lines[*current])
+		if err != nil {
+			return PeerConfig{}, err
+		}
+		switch key {
+		case "PublicKey":
+			if cfg.PublicKey != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
+			}
+			publicKey, err := base64.StdEncoding.DecodeString(value)
+			if err != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", err, value)
+			}
+			cfg.PublicKey = publicKey
+		case "PresharedKey":
+			if cfg.PresharedKey != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
+			}
+			presharedKey, err := base64.StdEncoding.DecodeString(value)
+			if err != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", err, value)
+			}
+			cfg.PresharedKey = presharedKey
+		case "AllowedIPs":
+			if cfg.AllowedIPs != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
+			}
+			for dest := range strings.SplitSeq(value, ",") {
+				dest = strings.TrimSpace(dest)
+				ip, err := netip.ParsePrefix(dest)
+				if err != nil {
+					return PeerConfig{}, fmt.Errorf("%w: %s", err, dest)
+				}
+				cfg.AllowedIPs = append(cfg.AllowedIPs, ip)
+			}
+		case "Endpoint":
+			if cfg.Endpoint != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
+			}
+			ip, err := netip.ParseAddrPort(value)
+			if err != nil {
+				return PeerConfig{}, fmt.Errorf("%w: %s", err, value)
+			}
+			cfg.Endpoint = &ip
 		}
 		*current = *current + 1
 	}
