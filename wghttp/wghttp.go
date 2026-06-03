@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"time"
 
 	"github.com/it-a-me/wireguard_geolocater/config"
 	"golang.zx2c4.com/wireguard/conn"
@@ -33,11 +34,15 @@ func HTTPClient(name string, logger *slog.Logger, interfaceCfg config.InterfaceC
 	ipSetCfg := fmt.Sprintf(
 		`private_key=%s
 public_key=%s
-allowed_ip=0.0.0.0/0
-endpoint=%s`,
+endpoint=%s
+`,
 		hex.EncodeToString(interfaceCfg.PrivateKey),
 		hex.EncodeToString(peerCfg.PublicKey),
 		(*peerCfg.Endpoint).String())
+	for _, allowedIP := range peerCfg.AllowedIPs {
+		ipSetCfg += fmt.Sprintf("allowed_ip=%s\n", allowedIP.String())
+	}
+	logger.Debug("IPC set config", "config", name, "ipc", ipSetCfg)
 	err = dev.IpcSet(ipSetCfg)
 	if err != nil {
 		return http.Client{}, err
@@ -51,6 +56,7 @@ endpoint=%s`,
 		Transport: &http.Transport{
 			DialContext: tnet.DialContext,
 		},
+		Timeout: time.Millisecond * 20000,
 	}
 	return client, nil
 }

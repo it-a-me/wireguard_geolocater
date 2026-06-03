@@ -175,9 +175,6 @@ func parseInterface(lines []string, current *int) (cfg InterfaceConfig, err erro
 			}
 			cfg.PrivateKey = privateKey
 		case "DNS":
-			if cfg.DNS != nil {
-				return InterfaceConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
-			}
 			for server := range strings.SplitSeq(value, ",") {
 				server = strings.TrimSpace(server)
 				ip, err := netip.ParseAddr(server)
@@ -196,9 +193,6 @@ func parseInterface(lines []string, current *int) (cfg InterfaceConfig, err erro
 			}
 			cfg.MTU = &mtu
 		case "Address":
-			if cfg.Address != nil {
-				return InterfaceConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
-			}
 			for server := range strings.SplitSeq(value, ",") {
 				server = strings.TrimSpace(server)
 				ip, err := netip.ParsePrefix(server)
@@ -250,9 +244,6 @@ func parsePeer(lines []string, current *int) (cfg PeerConfig, err error) {
 			}
 			cfg.PresharedKey = presharedKey
 		case "AllowedIPs":
-			if cfg.AllowedIPs != nil {
-				return PeerConfig{}, fmt.Errorf("%w: %s", ErrorKeyAlreadyDefined, key)
-			}
 			for dest := range strings.SplitSeq(value, ",") {
 				dest = strings.TrimSpace(dest)
 				ip, err := netip.ParsePrefix(dest)

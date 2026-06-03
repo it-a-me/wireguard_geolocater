@@ -86,6 +86,44 @@ PersistentKeepalive = 25`: {
 				Endpoint: new(netip.MustParseAddrPort("195.242.214.66:51820")),
 			}},
 		},
+		`[Interface]
+PrivateKey = IL5h14uPuNauucVAa2bDhh6mppX+b07F+t2Cc5csCWY=
+Address = 10.2.0.2/32, 2a07:b944::2:2/128
+DNS = 10.2.0.1, 2a07:b944::2:1
+`: {
+			Interface: config.InterfaceConfig{
+				PrivateKey: MustDecodeBase64("IL5h14uPuNauucVAa2bDhh6mppX+b07F+t2Cc5csCWY=", t),
+				Address: []netip.Prefix{
+					netip.MustParsePrefix("10.2.0.2/32"),
+					netip.MustParsePrefix("2a07:b944::2:2/128"),
+				},
+				DNS: []netip.Addr{
+					netip.MustParseAddr("10.2.0.1"),
+					netip.MustParseAddr("2a07:b944::2:1"),
+				},
+			}, Peers: nil,
+		},
+		`[Interface]
+PrivateKey = IL5h14uPuNauucVAa2bDhh6mppX+b07F+t2Cc5csCWY=
+Address = 10.2.0.2/32
+Address = 2a07:b944::2:2/128, 2a07:b944::2:3/128
+DNS = 10.2.0.1, 10.2.0.3
+DNS = 2a07:b944::2:1
+`: {
+			Interface: config.InterfaceConfig{
+				PrivateKey: MustDecodeBase64("IL5h14uPuNauucVAa2bDhh6mppX+b07F+t2Cc5csCWY=", t),
+				Address: []netip.Prefix{
+					netip.MustParsePrefix("10.2.0.2/32"),
+					netip.MustParsePrefix("2a07:b944::2:2/128"),
+					netip.MustParsePrefix("2a07:b944::2:3/128"),
+				},
+				DNS: []netip.Addr{
+					netip.MustParseAddr("10.2.0.1"),
+					netip.MustParseAddr("10.2.0.3"),
+					netip.MustParseAddr("2a07:b944::2:1"),
+				},
+			}, Peers: nil,
+		},
 	}
 	for cfg, expected := range cases {
 		got, err := config.Parse(cfg)

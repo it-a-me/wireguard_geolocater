@@ -45,19 +45,18 @@ func runConfig(path string, logger *slog.Logger) (Location, error) {
 	if err != nil {
 		return Location{}, err
 	}
-	// resp, err := client.Get("https://am.i.mullvad.net/json")
-    resp, err := client.Get("https://ipwho.is")
-	// resp, err := client.Get("https://protonvpn.com")
+	resp, err := client.Get("https://ipwho.is")
 	if err != nil {
 		return Location{}, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	//    fmt.Print(string(body))
 	if err != nil {
 		return Location{}, err
 	}
+	logger.Debug("received response", "body", string(body))
 	var location Location
+
 	if err := json.Unmarshal(body, &location); err != nil {
 		return Location{}, err
 	}
@@ -92,7 +91,7 @@ func main() {
 	}
 	wg.Wait()
 	close(locationChannel)
-	var locations []Location
+	locations := []Location{}
 	for l := range locationChannel {
 		locations = append(locations, l)
 	}
