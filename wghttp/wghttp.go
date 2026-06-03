@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/it-a-me/wireguard_geolocater/config"
@@ -14,7 +15,7 @@ import (
 	"golang.zx2c4.com/wireguard/tun/netstack"
 )
 
-func HTTPClient(name string, logger *slog.Logger, interfaceCfg config.InterfaceConfig, peerCfg config.PeerConfig) (http.Client, error) {
+func HTTPClient(name string, logger *slog.Logger, interfaceCfg config.InterfaceConfig, peerCfg config.PeerConfig) (http.Client, *device.Device, error) {
 	var addrs []netip.Addr
 	for _, addr := range interfaceCfg.Address {
 		addrs = append(addrs, addr.Addr())
@@ -28,11 +29,11 @@ func HTTPClient(name string, logger *slog.Logger, interfaceCfg config.InterfaceC
 		interfaceCfg.DNS,
 		mtu)
 	if err != nil {
-		return http.Client{}, err
+		return http.Client{}, nil, err
 	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), newLogger(name, logger))
-	ipSetCfg := fmt.Sprintf(
-		`private_key=%s
+	var ipSetCfg strings.Builder
+	fmt.Fprintf(&ipSetCfg, `private_key=%s
 public_key=%s
 endpoint=%s
 `,
@@ -40,16 +41,16 @@ endpoint=%s
 		hex.EncodeToString(peerCfg.PublicKey),
 		(*peerCfg.Endpoint).String())
 	for _, allowedIP := range peerCfg.AllowedIPs {
-		ipSetCfg += fmt.Sprintf("allowed_ip=%s\n", allowedIP.String())
+		fmt.Fprintf(&ipSetCfg, "allowed_ip=%s\n", allowedIP.String())
 	}
-	logger.Debug("IPC set config", "config", name, "ipc", ipSetCfg)
-	err = dev.IpcSet(ipSetCfg)
+	logger.Debug("IPC set config", "config", name, "ipc", ipSetCfg.String())
+	err = dev.IpcSet(ipSetCfg.String())
 	if err != nil {
-		return http.Client{}, err
+		return http.Client{}, nil, err
 	}
 	err = dev.Up()
 	if err != nil {
-		return http.Client{}, err
+		return http.Client{}, nil, err
 	}
 
 	client := http.Client{
@@ -58,5 +59,5 @@ endpoint=%s
 		},
 		Timeout: time.Millisecond * 20000,
 	}
-	return client, nil
+	return client, dev, nil
 }

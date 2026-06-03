@@ -5,68 +5,53 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"slices"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/it-a-me/wireguard_geolocater/config"
-	"github.com/it-a-me/wireguard_geolocater/wghttp"
+	"github.com/it-a-me/wireguard_geolocater/geolocater"
 )
 
-type Location struct {
-	Config    string
-	IP        string
-	Country   string
-	City      string
-	Longitude float32
-	Latitude  float32
+func formatName(old string, location geolocator.Location) string {
+	name := strings.TrimSuffix(old, ".conf")
+	return fmt.Sprintf("%s-%s_%s.conf", name, location.City, location.Country)
 }
 
-func runConfig(path string, logger *slog.Logger) (Location, error) {
+func runConfig(path string, logger *slog.Logger, copyConfigs bool) (geolocator.Location, error) {
 	file, err := os.ReadFile(path)
 	if err != nil {
-		return Location{}, err
+		return geolocator.Location{}, err
 	}
 	cfg, err := config.Parse(string(file))
 	if err != nil {
-		return Location{}, err
+		return geolocator.Location{}, err
 	}
-	peerEndpoints := slices.DeleteFunc(slices.Clone(cfg.Peers),
-		func(peer config.PeerConfig) bool {
-			return peer.Endpoint == nil
-		})
-	if len(peerEndpoints) < 1 {
-		return Location{}, errors.New("config needs at least one peer with an endpoint")
-	}
-	client, err := wghttp.HTTPClient(path, logger, cfg.Interface, peerEndpoints[0])
+	location, err := geolocator.Geolocate(filepath.Base(path), cfg, logger)
 	if err != nil {
-		return Location{}, err
+		return geolocator.Location{}, err
 	}
-	resp, err := client.Get("https://ipwho.is")
+	copyName := formatName(filepath.Base(path), location)
+	copyPath, err := filepath.Abs(copyName)
 	if err != nil {
-		return Location{}, err
+		return geolocator.Location{}, err
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return Location{}, err
+	if _, err := os.Stat(copyPath); copyConfigs && errors.Is(err, os.ErrNotExist) {
+		if err = os.WriteFile(copyPath, file, 0o600); err != nil {
+			return geolocator.Location{}, err
+		}
+		slog.Info("Copied Config", "path", copyPath)
 	}
-	logger.Debug("received response", "body", string(body))
-	var location Location
-
-	if err := json.Unmarshal(body, &location); err != nil {
-		return Location{}, err
-	}
-	location.Config = path
 	return location, nil
 }
 
 func main() {
 	verbose := flag.Bool("verbose", false, "Enable verbose logging")
 	inorder := flag.Bool("inorder", false, "Test vpns one at a time")
+	copyConfigs := flag.Bool("copy", false, "Copy configs to a name based off their location")
 	flag.Parse()
 	level := slog.LevelInfo
 	if *verbose {
@@ -74,10 +59,10 @@ func main() {
 	}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 	wg := sync.WaitGroup{}
-	locationChannel := make(chan Location, len(flag.Args()))
+	locationChannel := make(chan geolocator.Location, len(flag.Args()))
 	for _, arg := range flag.Args() {
 		wg.Go(func() {
-			location, err := runConfig(arg, logger)
+			location, err := runConfig(arg, logger, *copyConfigs)
 			if err != nil {
 				slog.Error("failed to get ip", "config", arg, "error", err)
 				return
@@ -91,7 +76,7 @@ func main() {
 	}
 	wg.Wait()
 	close(locationChannel)
-	locations := []Location{}
+	locations := []geolocator.Location{}
 	for l := range locationChannel {
 		locations = append(locations, l)
 	}
